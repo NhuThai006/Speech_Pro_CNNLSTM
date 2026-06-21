@@ -1,0 +1,9 @@
+data/
+processed_data/
+experiments/
+rp/
+__pycache__/
+*.pyc
+.vscode/
+*.pickle
+*.h5
