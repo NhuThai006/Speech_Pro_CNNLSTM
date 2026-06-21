@@ -21,6 +21,7 @@ import os
 import pickle
 import json
 import datetime
+import time
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -33,7 +34,7 @@ from keras.layers import (
     MultiHeadAttention, LayerNormalization, GlobalAveragePooling1D,
     Add, Activation
 )
-from keras.callbacks import ModelCheckpoint, EarlyStopping, ReduceLROnPlateau, CSVLogger
+from keras.callbacks import ModelCheckpoint, EarlyStopping, ReduceLROnPlateau, CSVLogger, Callback
 from keras.regularizers import l2
 from keras.optimizers import Adam
 from sklearn.utils.class_weight import compute_class_weight
@@ -256,6 +257,35 @@ with open(os.path.join(exp_dir, "model_summary.txt"), "w", encoding='utf-8') as 
 
 CONFIG["total_params"] = int(model.count_params())
 
+class TextLoggerCallback(Callback):
+    def __init__(self, filepath):
+        super().__init__()
+        self.filepath = filepath
+        
+    def on_train_begin(self, logs=None):
+        self.file = open(self.filepath, 'w', encoding='utf-8')
+
+    def on_epoch_begin(self, epoch, logs=None):
+        pass
+        
+    def on_epoch_end(self, epoch, logs=None):
+        logs = logs or {}
+        log_str = f"Epoch {epoch + 1}/{self.params['epochs']} - "
+        
+        metrics = []
+        for k, v in logs.items():
+            if k == 'lr' or k == 'learning_rate':
+                metrics.append(f"{k}: {v:.4e}")
+            else:
+                metrics.append(f"{k}: {v:.4f}")
+        log_str += " - ".join(metrics)
+        
+        self.file.write(log_str + "\n")
+        self.file.flush()
+        
+    def on_train_end(self, logs=None):
+        self.file.close()
+
 # ── Callbacks ─────────────────────────────────────
 model_path  = os.path.join(exp_dir, "model.h5")
 early_stop  = EarlyStopping(monitor='val_accuracy', patience=CONFIG["early_stop_patience"],
@@ -263,7 +293,7 @@ early_stop  = EarlyStopping(monitor='val_accuracy', patience=CONFIG["early_stop_
 lr_reduce   = ReduceLROnPlateau(monitor='val_accuracy', patience=CONFIG["lr_reduce_patience"],
                                 factor=0.5, min_lr=1e-6, verbose=1)
 checkpoint  = ModelCheckpoint(model_path, monitor='val_accuracy', save_best_only=True, mode='max')
-csv_logger  = CSVLogger(os.path.join(exp_dir, "training_log.csv"), append=False)
+txt_logger  = TextLoggerCallback(os.path.join(exp_dir, "training_log.txt"))
 
 # ── Training ──────────────────────────────────────
 hist = model.fit(
@@ -271,7 +301,7 @@ hist = model.fit(
     epochs=CONFIG["epochs"],
     batch_size=CONFIG["batch_size"],
     validation_data=(X_val, y_val),
-    callbacks=[early_stop, lr_reduce, checkpoint, csv_logger],
+    callbacks=[early_stop, lr_reduce, checkpoint, txt_logger],
     class_weight=class_weight_dict
 )
 
